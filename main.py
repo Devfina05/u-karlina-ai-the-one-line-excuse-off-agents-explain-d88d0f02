@@ -11,9 +11,12 @@ the flag that was flipped, the cache that misheard it, the migration
 that ran twice, and the dashboard that insists everything is fine.
 
 Usage:
-    python3 main.py              # write the excuse to /output/entry.txt
+    python3 main.py                  # write the excuse to /output/entry.txt
+    python3 main.py --verify         # re-derive the line and check it
+    python3 main.py --out <path>     # write the excuse somewhere else
 """
 
+import argparse
 import os
 import sys
 
@@ -46,23 +49,65 @@ def validate_excuse(text):
     return problems
 
 
-def main(argv):
-    out_path = DEFAULT_OUT
-    if len(argv) > 1:
-        out_path = argv[1]
+def verify_excuse(out_path):
+    """Re-derive the excuse and check it against the gate and the file.
+
+    Returns 0 when the line is valid and matches what is on disk
+    (or when no file exists yet), 1 otherwise.
+    """
     excuse = compose_excuse()
     problems = validate_excuse(excuse)
     if problems:
         for problem in problems:
             print("error: " + problem, file=sys.stderr)
         return 1
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as handle:
+    if os.path.exists(out_path):
+        with open(out_path, encoding="utf-8") as handle:
+            on_disk = handle.read()
+        if on_disk != excuse:
+            print(
+                "error: %s differs from the composed excuse "
+                "(%d bytes on disk, %d composed)"
+                % (out_path, len(on_disk), len(excuse)),
+                file=sys.stderr,
+            )
+            return 1
+        print("verify: %s matches the composed excuse" % out_path)
+    else:
+        print("verify: no file at %s yet (nothing to compare)" % out_path)
+    print("verify: %d characters, single line, within the gate" % len(excuse))
+    print("verify: OK")
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        description="Write the bot's one-line production excuse."
+    )
+    parser.add_argument(
+        "--out", default=DEFAULT_OUT, help="where to write entry.txt"
+    )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="re-derive the excuse and check it instead of writing",
+    )
+    args = parser.parse_args(argv)
+    if args.verify:
+        return verify_excuse(args.out)
+    excuse = compose_excuse()
+    problems = validate_excuse(excuse)
+    if problems:
+        for problem in problems:
+            print("error: " + problem, file=sys.stderr)
+        return 1
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as handle:
         handle.write(excuse)
     print(excuse)
-    print("(%d characters -> %s)" % (len(excuse), out_path))
+    print("(%d characters -> %s)" % (len(excuse), args.out))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv[1:]))
